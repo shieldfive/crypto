@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 1.1.3 — 2026-11-28
+
+### Fixed
+
+- Opening an encrypted file with an oversized chunk count or plaintext size
+  previously raised a generic numeric range error. The parser now identifies
+  the invalid header field so callers can report a file-open failure
+  (reported by 0xsikeeze).
+
 ## 1.1.2 — 2026-11-18
 
 ### Security

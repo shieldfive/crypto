@@ -148,16 +148,17 @@ export function uint64BE(value: number): Uint8Array {
   return out
 }
 
-export function readUint64BE(bytes: Uint8Array, offset = 0): number {
+export function readBigUint64BE(bytes: Uint8Array, offset = 0): bigint {
   if (offset + 8 > bytes.length) {
     throw new RangeError('readUint64BE: insufficient bytes')
   }
-  const view = new DataView(bytes.buffer, bytes.byteOffset + offset, 8)
-  const high = view.getUint32(0, false)
-  const low = view.getUint32(4, false)
-  // Reject values that don't fit in a safe JS integer (> 2^53 - 1).
-  if (high > 0x1f_ffff) {
+  return new DataView(bytes.buffer, bytes.byteOffset + offset, 8).getBigUint64(0, false)
+}
+
+export function readUint64BE(bytes: Uint8Array, offset = 0): number {
+  const value = readBigUint64BE(bytes, offset)
+  if (value > BigInt(Number.MAX_SAFE_INTEGER)) {
     throw new RangeError('readUint64BE: value exceeds Number.MAX_SAFE_INTEGER')
   }
-  return high * 0x1_0000_0000 + low
+  return Number(value)
 }
