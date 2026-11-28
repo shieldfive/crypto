@@ -93,6 +93,10 @@ for (const [offset, code] of [
     const header = buildHeaderUnauthenticated(VALID_INPUTS)
     const input = new Uint8Array(header.length + 32)
     input.set(header)
+    const parsed = parseHeader(input)
+    assert.equal(parsed.totalChunks, VALID_INPUTS.totalChunks)
+    assert.equal(parsed.plaintextSize, VALID_INPUTS.plaintextSize)
+
     new DataView(input.buffer).setBigUint64(offset, BigInt(Number.MAX_SAFE_INTEGER) + 1n)
     assert.throws(
       () => parseHeader(input),

@@ -12,6 +12,7 @@
  * property tests are a guard against regressions, not a substitute.
  */
 
+import { strict as assert } from 'node:assert'
 import test from 'node:test'
 
 import {
@@ -113,7 +114,24 @@ test('fuzz: bit-flip on a structurally valid header still only throws HeaderErro
   }
 })
 
-test('fuzz: oversized suite_payload_len pointing past end of buffer', () => {
+function buildValidHeader() {
+  return buildAuthenticatedHeader(
+    {
+      suite: SUITE.AES_256_GCM_V1,
+      fileId: new Uint8Array(16),
+      chunkSize: 1024,
+      totalChunks: 1,
+      plaintextSize: 100,
+      suitePayload: new Uint8Array(72),
+    },
+    new Uint8Array(32),
+  )
+}
+
+test('fuzz: oversized suite_payload_len pointing past end of buffer', async () => {
+  const valid = await buildValidHeader()
+  assert.equal(parseHeader(valid).suitePayload.length, 72)
+
   for (let i = 0; i < 1000; i += 1) {
     const buf = new Uint8Array(HEADER_FIXED_PREFIX_LENGTH + HEADER_SIZES.HEADER_MAC + 100)
     buf.set(FORMAT_MAGIC, 0)
@@ -128,17 +146,7 @@ test('fuzz: oversized suite_payload_len pointing past end of buffer', () => {
 
 test('fuzz: prefix-only inputs (truncated headers) only throw HeaderError', async () => {
   // Build one valid baseline with proper MAC.
-  const valid = await buildAuthenticatedHeader(
-    {
-      suite: SUITE.AES_256_GCM_V1,
-      fileId: new Uint8Array(16),
-      chunkSize: 1024,
-      totalChunks: 1,
-      plaintextSize: 100,
-      suitePayload: new Uint8Array(72),
-    },
-    new Uint8Array(32),
-  )
+  const valid = await buildValidHeader()
 
   for (let cut = 0; cut < valid.length; cut += 1) {
     expectOnlyHeaderError(valid.slice(0, cut))
