@@ -27,6 +27,7 @@ import { uint64BE } from '../../src/internal/encoding.js'
 //   35..42 plaintextSize uint64BE (8)
 //   43..44 suitePayload.length uint16BE (2)
 //   45+    suitePayload
+const TOTAL_CHUNKS_OFFSET = 27
 const PLAINTEXT_SIZE_OFFSET = 35
 
 const VALID_INPUTS = {
@@ -83,6 +84,22 @@ test('parseHeader rejects reserved flags set', () => {
       err instanceof HeaderError && err.code === 'reserved_flags_set',
   )
 })
+
+for (const [offset, code] of [
+  [TOTAL_CHUNKS_OFFSET, 'total_chunks_out_of_range'],
+  [PLAINTEXT_SIZE_OFFSET, 'plaintext_size_out_of_range'],
+] as const) {
+  test(`parseHeader reports ${code} at the unsafe integer boundary`, () => {
+    const header = buildHeaderUnauthenticated(VALID_INPUTS)
+    const input = new Uint8Array(header.length + 32)
+    input.set(header)
+    new DataView(input.buffer).setBigUint64(offset, BigInt(Number.MAX_SAFE_INTEGER) + 1n)
+    assert.throws(
+      () => parseHeader(input),
+      (err: unknown) => err instanceof HeaderError && err.code === code,
+    )
+  })
+}
 
 test('parseHeader rejects inconsistent plaintext_size', () => {
   // total_chunks=2, chunk_size=1024 means plaintext must be in [1025, 2048].

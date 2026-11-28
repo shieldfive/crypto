@@ -23,9 +23,9 @@ import {
 } from '../internal/types.js'
 import {
   concatBytes,
+  readBigUint64BE,
   readUint16BE,
   readUint32BE,
-  readUint64BE,
   uint16BE,
   uint32BE,
   uint64BE,
@@ -156,14 +156,20 @@ export function parseHeader(input: Uint8Array): ParsedHeader & {
     throw new HeaderError('chunk_size_out_of_range')
   }
 
-  const totalChunks = readUint64BE(input, offset)
+  const totalChunksValue = readBigUint64BE(input, offset)
   offset += HEADER_SIZES.TOTAL_CHUNKS
-  if (totalChunks > MAX_TOTAL_CHUNKS) {
+  if (totalChunksValue > BigInt(MAX_TOTAL_CHUNKS)) {
     throw new HeaderError('total_chunks_out_of_range')
   }
 
-  const plaintextSize = readUint64BE(input, offset)
+  const plaintextSizeValue = readBigUint64BE(input, offset)
   offset += HEADER_SIZES.PLAINTEXT_SIZE
+  if (plaintextSizeValue > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new HeaderError('plaintext_size_out_of_range')
+  }
+
+  const totalChunks = Number(totalChunksValue)
+  const plaintextSize = Number(plaintextSizeValue)
 
   assertHeaderConsistency({ chunkSize, totalChunks, plaintextSize })
 
