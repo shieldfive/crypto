@@ -170,7 +170,7 @@ test('pq-hybrid stream encrypt: many chunks, partial final', async () => {
 test('pq-hybrid stream encrypt: round trip across several chunk sizes', async () => {
   const { publicKey, secretKey } = generateMlKemKeypair()
   const envelopeKey = randomBytes(32)
-  for (const chunkSize of [1 << 20, 1 << 22]) {
+  for (const chunkSize of [1 << 20, 1 << 22, 5 << 20]) {
     const plaintext = largeRandom(chunkSize * 2 + 137)
     const { ciphertext } = await encryptStreamPqHybridV1(
       streamFrom(plaintext),

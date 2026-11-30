@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 1.1.4
+
+- Pin authenticated suite 0x03 header vectors and verify both 1 MiB and
+  5 MiB frame sizes across plaintext boundaries.
+
 ## 1.1.3 — 2026-11-28
 
 ### Fixed
