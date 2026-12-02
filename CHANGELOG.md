@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 1.2.0
+
+- Add row-bound HKDF v7 vault names and authenticated v6 migration preparation.
+
 ## 1.1.4
 
 - Pin authenticated suite 0x03 header vectors and verify both 1 MiB and

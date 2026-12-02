@@ -136,6 +136,7 @@ These domain strings are consumed by the crypto layer. The host
 application MUST NOT reuse any of them for unrelated purposes:
 
 ```
+shieldfive/v7/vault-name
 shieldfive/v1/header-mac
 shieldfive/v1/aes-gcm/chunk-key
 shieldfive/v1/aes-gcm/nonce-prefix
