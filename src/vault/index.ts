@@ -173,13 +173,13 @@ export async function unwrapChainKey(
 }
 
 // ──────────────────────────────────────────────────────────────────────
-// Name envelopes (v4, v6)
+// Name envelopes (v4, v6, v7)
 // ──────────────────────────────────────────────────────────────────────
 
 export type NameKdfLevel = "interactive" | "moderate";
 
 export interface NameEnvelope {
-  v: 4 | 6;
+  v: 4 | 6 | 7;
   ct: string;
   iv: string;
   tag: string;
@@ -187,7 +187,7 @@ export interface NameEnvelope {
   kdf?: NameKdfLevel;
 }
 
-/** Parse a stored name. Returns null for anything that is not a v4/v6 envelope. */
+/** Parse a stored name. Returns null for anything that is not a supported name envelope. */
 export function parseNameEnvelope(
   raw: string | null | undefined,
 ): NameEnvelope | null {
@@ -201,10 +201,11 @@ export function parseNameEnvelope(
   }
   if (!value || typeof value !== "object") return null;
   const p = value as Record<string, unknown>;
-  if (p.v !== 4 && p.v !== 6) return null;
+  if (p.v !== 4 && p.v !== 6 && p.v !== 7) return null;
   for (const f of ["ct", "iv", "tag", "salt"] as const) {
     if (typeof p[f] !== "string") return null;
   }
+  if (p.v === 7 && p.kdf !== undefined) return null;
   if (p.kdf !== undefined && p.kdf !== "interactive" && p.kdf !== "moderate")
     return null;
   const env: NameEnvelope = {
@@ -292,45 +293,41 @@ export async function deriveNameKey(
   );
 }
 
-/**
- * Decrypt a v4 or v6 name. `rowId` is the database UUID of the row the name
- * belongs to and is REQUIRED for v6 (it is the AAD). An envelope written
- * without a `kdf` field is tried at interactive, then moderate, which is the
- * web app's own fallback order for a device that cannot know the level. A
- * stored `kdf` never raises the cost (see nameKdfLevels).
- */
+const NAME_V7_DOMAIN = HKDF_INFO.VAULT_NAME_V7 + ":";
+
+function nameV7Context(rowId?: string): string {
+  if (typeof rowId !== "string" ||
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(rowId)) {
+    throw new VaultCryptoError("invalid_input", "v7 names need a canonical row UUID");
+  }
+  return NAME_V7_DOMAIN + rowId;
+}
+
+function nameV7Aad(rowId: string | undefined, salt: Uint8Array): Uint8Array {
+  return concatBytes([TEXT_ENCODER.encode(nameV7Context(rowId)), salt]);
+}
+
+async function deriveNameKeyV7(
+  parentKey: Uint8Array,
+  salt: Uint8Array,
+  rowId?: string,
+): Promise<Uint8Array> {
+  assertKey(parentKey, "parentKey");
+  return hkdfSha256({
+    ikm: parentKey,
+    salt,
+    info: nameV7Context(rowId),
+    length: KEY_BYTES,
+  });
+}
+
+/** Open a name with its folder or vault key. Legacy names retain their KDF fallback. */
 export async function decryptName(options: {
   envelope: NameEnvelope;
   folderKey: Uint8Array;
   rowId?: string;
 }): Promise<string> {
-  const { envelope, folderKey, rowId } = options;
-  if (envelope.v === 6 && !rowId) {
-    throw new VaultCryptoError("invalid_input", "v6 names need the row id");
-  }
-  const iv = envelopeField(envelope.iv, "iv", NAME_IV_BYTES);
-  const salt = envelopeField(envelope.salt, "salt", NAME_SALT_BYTES);
-  const sealed = concatBytes([
-    envelopeField(envelope.ct, "ct"),
-    envelopeField(envelope.tag, "tag", NAME_TAG_BYTES),
-  ]);
-  const aad =
-    envelope.v === 6 ? TEXT_ENCODER.encode(rowId as string) : undefined;
-  for (const level of nameKdfLevels(envelope)) {
-    const key = await deriveNameKey(folderKey, salt, level);
-    const pt = await aesGcmOpen(key, iv, sealed, aad);
-    if (pt) {
-      try {
-        return TEXT_DECODER.decode(pt);
-      } catch {
-        break;
-      }
-    }
-  }
-  throw new VaultCryptoError(
-    "name_decrypt_failed",
-    "name envelope did not open",
-  );
+  return (await openNameWithParentKey(options)).name;
 }
 
 /**
@@ -344,28 +341,59 @@ export async function decryptNameWithKey(options: {
 }): Promise<string> {
   const { envelope, nameKey, rowId } = options;
   assertKey(nameKey, "nameKey");
-  if (envelope.v === 6 && !rowId) {
-    throw new VaultCryptoError("invalid_input", "v6 names need the row id");
+  const prepared = prepareName(envelope, rowId);
+  const name = await openPreparedName(prepared, nameKey);
+  if (name === undefined) throw nameDecryptFailed();
+  return name;
+}
+
+function prepareName(envelope: NameEnvelope, rowId?: string, salt?: Uint8Array) {
+  let aad: Uint8Array | undefined;
+  switch (envelope.v) {
+    case 4:
+      break;
+    case 6:
+      if (!rowId) {
+        throw new VaultCryptoError("invalid_input", "v6 names need the row id");
+      }
+      aad = TEXT_ENCODER.encode(rowId);
+      break;
+    case 7:
+      if (envelope.kdf !== undefined) {
+        throw new VaultCryptoError("unsupported_envelope", "v7 names have no kdf field");
+      }
+      aad = nameV7Aad(rowId, salt ?? envelopeField(envelope.salt, "salt", NAME_SALT_BYTES));
+      break;
+    default:
+      throw new VaultCryptoError("unsupported_envelope", "unknown name version");
   }
-  const sealed = concatBytes([
-    envelopeField(envelope.ct, "ct"),
-    envelopeField(envelope.tag, "tag", NAME_TAG_BYTES),
-  ]);
-  const aad =
-    envelope.v === 6 ? TEXT_ENCODER.encode(rowId as string) : undefined;
-  const iv = envelopeField(envelope.iv, "iv", NAME_IV_BYTES);
+  return {
+    aad,
+    iv: envelopeField(envelope.iv, "iv", NAME_IV_BYTES),
+    sealed: concatBytes([
+      envelopeField(envelope.ct, "ct"),
+      envelopeField(envelope.tag, "tag", NAME_TAG_BYTES),
+    ]),
+  };
+}
+
+async function openPreparedName(
+  { aad, iv, sealed }: ReturnType<typeof prepareName>,
+  nameKey: Uint8Array,
+): Promise<string | undefined> {
   const pt = await aesGcmOpen(nameKey, iv, sealed, aad);
   if (pt) {
     try {
       return TEXT_DECODER.decode(pt);
     } catch {
-      // fall through
+      return undefined;
     }
   }
-  throw new VaultCryptoError(
-    "name_decrypt_failed",
-    "name envelope did not open",
-  );
+  return undefined;
+}
+
+function nameDecryptFailed(): VaultCryptoError {
+  return new VaultCryptoError("name_decrypt_failed", "name envelope did not open");
 }
 
 /**
@@ -378,29 +406,30 @@ export async function deriveNameKeyForEnvelope(options: {
   parentKey: Uint8Array;
   rowId?: string;
 }): Promise<Uint8Array> {
-  const { envelope, parentKey, rowId } = options;
+  const { envelope, parentKey: folderKey, rowId } = options;
+  return (await openNameWithParentKey({ envelope, folderKey, ...(rowId === undefined ? {} : { rowId }) })).nameKey;
+}
+
+async function openNameWithParentKey(options: {
+  envelope: NameEnvelope;
+  folderKey: Uint8Array;
+  rowId?: string;
+}): Promise<{ name: string; nameKey: Uint8Array }> {
+  const { envelope, folderKey, rowId } = options;
   const salt = envelopeField(envelope.salt, "salt", NAME_SALT_BYTES);
-  for (const level of nameKdfLevels(envelope)) {
-    const nameKey = await deriveNameKey(parentKey, salt, level);
-    try {
-      await decryptNameWithKey(
-        rowId === undefined
-          ? { envelope, nameKey }
-          : { envelope, nameKey, rowId },
-      );
-      return nameKey;
-    } catch (err) {
-      if (
-        !(err instanceof VaultCryptoError) ||
-        err.code !== "name_decrypt_failed"
-      )
-        throw err;
-    }
+  const prepared = prepareName(envelope, rowId, salt);
+  if (envelope.v === 7) {
+    const nameKey = await deriveNameKeyV7(folderKey, salt, rowId);
+    const name = await openPreparedName(prepared, nameKey);
+    if (name === undefined) throw nameDecryptFailed();
+    return { name, nameKey };
   }
-  throw new VaultCryptoError(
-    "name_decrypt_failed",
-    "name envelope did not open",
-  );
+  for (const level of nameKdfLevels(envelope)) {
+    const nameKey = await deriveNameKey(folderKey, salt, level);
+    const name = await openPreparedName(prepared, nameKey);
+    if (name !== undefined) return { name, nameKey };
+  }
+  throw nameDecryptFailed();
 }
 
 /** Encrypt a name as a v6 envelope bound to `rowId`, at the web app's default level. */
@@ -409,6 +438,36 @@ export async function encryptNameV6(options: {
   folderKey: Uint8Array;
   rowId: string;
 }): Promise<NameEnvelope> {
+  return encryptRowName(options, 6);
+}
+
+/** Encrypt a name with a distinct HKDF key and bind it to its row. */
+export async function encryptNameV7(options: {
+  name: string;
+  folderKey: Uint8Array;
+  rowId: string;
+}): Promise<NameEnvelope> {
+  return encryptRowName(options, 7);
+}
+
+/** Open a legacy row-bound name and prepare its replacement in one operation. */
+export async function migrateNameV6ToV7(options: {
+  envelope: NameEnvelope;
+  folderKey: Uint8Array;
+  rowId: string;
+}): Promise<{ name: string; replacement: NameEnvelope }> {
+  if (options.envelope.v !== 6) {
+    throw new VaultCryptoError("invalid_input", "migration requires a row-bound v6 name");
+  }
+  nameV7Context(options.rowId);
+  const name = await decryptName(options);
+  return { name, replacement: await encryptNameV7({ ...options, name }) };
+}
+
+async function encryptRowName(
+  options: { name: string; folderKey: Uint8Array; rowId: string },
+  version: 6 | 7,
+): Promise<NameEnvelope> {
   const { name, folderKey, rowId } = options;
   if (typeof name !== "string" || name.length === 0) {
     throw new VaultCryptoError(
@@ -421,20 +480,22 @@ export async function encryptNameV6(options: {
   }
   const salt = randomBytes(NAME_SALT_BYTES);
   const iv = randomBytes(IV_BYTES);
-  const key = await deriveNameKey(folderKey, salt, "interactive");
+  const key = version === 7
+    ? await deriveNameKeyV7(folderKey, salt, rowId)
+    : await deriveNameKey(folderKey, salt, "interactive");
   const sealed = await aesGcmSeal(
     key,
     iv,
     TEXT_ENCODER.encode(name),
-    TEXT_ENCODER.encode(rowId),
+    version === 7 ? nameV7Aad(rowId, salt) : TEXT_ENCODER.encode(rowId),
   );
   return {
-    v: 6,
+    v: version,
     ct: bytesToBase64(sealed.slice(0, sealed.length - TAG_BYTES)),
     iv: bytesToBase64(iv),
     tag: bytesToBase64(sealed.slice(sealed.length - TAG_BYTES)),
     salt: bytesToBase64(salt),
-    kdf: "interactive",
+    ...(version === 6 ? { kdf: "interactive" } : {}),
   };
 }
 
@@ -451,7 +512,7 @@ export const GRANT_CONNECTION_PREFIX = "sf-grant-v1:";
  *   file     the key a file's `csk_wrapped` holds: the content key for suites
  *            0x00-0x02, the classical envelope key for 0x03
  *   file_pq  the combined content key of a suite-0x03 file
- *   name     the Argon2id-derived key of ONE name envelope, for objects whose
+ *   name     the derived key of ONE name envelope, for objects whose
  *            name is sealed under a key outside the grant (a scope root's own
  *            name, a file at the vault root). Opens that envelope only.
  *

@@ -80,6 +80,7 @@ export const MAX_TOTAL_CHUNKS = 1_000_000_000
 
 /** Domain separators for HKDF — never reuse a string here in another context */
 export const HKDF_INFO = Object.freeze({
+  VAULT_NAME_V7: 'shieldfive/v7/vault-name',
   HEADER_MAC: 'shieldfive/v1/header-mac',
   AES_GCM_CHUNK_KEY: 'shieldfive/v1/aes-gcm/chunk-key',
   AES_GCM_NONCE_PREFIX: 'shieldfive/v1/aes-gcm/nonce-prefix',

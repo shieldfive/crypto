@@ -45,11 +45,58 @@ The stored `kdf` is server-writable data, so it may only narrow that search:
 interactive then moderate. It never makes a reader start at the higher cost.
 A field that is not valid base64, or an `iv`/`tag`/`salt` of the wrong length,
 is `unsupported_envelope`.
-Writers always emit v6 with `kdf: "interactive"`. The password already
+Legacy writers emit v6 with `kdf: "interactive"`. The password already
 carries 256 bits of entropy, so the cost level only exists for compatibility.
 
 v3 (fragment-keyed) and the server-keyed `v2|…` shape are outside this
 module.
+
+### v7 name envelopes
+
+Use the same JSON fields with `v: 7` and omit `kdf`. Generate a fresh
+16-byte random salt and a fresh 12-byte random IV on every seal. The caller
+supplies the canonical lowercase database row UUID, including its hyphens.
+
+```
+context = UTF-8("shieldfive/v7/vault-name:" || row UUID)
+name key = HKDF-SHA-256(raw 32-byte parent key, salt, info = context, L = 32)
+AAD = context || raw 16-byte salt
+ct, tag = AES-256-GCM(name key, iv, AAD, UTF-8 name)
+```
+
+Folder and vault keys already have cryptographic entropy. Password
+stretching cannot add useful protection here. HKDF separates this use
+from other derivations and separates names by salt and row, even if a salt
+repeats across rows. The caller's UUID and v7 domain in AAD prevent moving
+or relabelling an envelope, including when a reader opens it with a
+directly granted key. The salt in AAD authenticates it in that direct-key
+path. A name key does not derive its parent key or other name keys.
+
+Dispatch on the exact envelope version. Failed authentication of v7 is
+terminal and never falls back to Argon2id. Readers continue to support v4
+and v6. Whole-envelope rollback to a previously authentic envelope for the
+same row remains possible without trusted freshness state.
+
+A client can upgrade v6 only after authenticating the old envelope under
+its row UUID. Persist with a compare-and-swap on the exact prior envelope.
+An existing single-name grant holds the old envelope's key. Before dropping
+the old envelope, atomically replace all its active name wraps, or preserve
+access to the old envelope for those grants until they gain the new key.
+Legacy v4 authenticates only the ciphertext under the parent key. It
+requires independent binding evidence before it can enter this migration.
+Keep fast writes gated until every affected reader understands v7 or the
+server can serve a compatible representation.
+
+#### Interoperability vectors
+
+Parent key hex `000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f`.
+Salt hex `00112233445566778899aabbccddeeff`, IV hex
+`fedcba987654321001234567`, plaintext UTF-8 hex `636166c3a92e747874`.
+
+| Row UUID | Name key hex | Ciphertext base64 | Tag base64 |
+|---|---|---|---|
+| `00000000-0000-4000-8000-000000000001` | `7fa63dc745299994a184603018899533d6776783b31212d36612de5f5cd945fb` | `BMPERj4plami` | `MOHe6zRJPoC9P0GDcKbS7Q==` |
+| `00000000-0000-4000-8000-000000000002` | `5ffb18b1dae5969839ecdc24f3b5c7d9a103fcf9a33dcd7829182916b62c3d3e` | `4GNJZQk31iS5` | `L1/fkLx83UrKPJ2v7yuj5g==` |
 
 ## 3. Agent grants
 
