@@ -120,6 +120,12 @@ the grant does not hold: the scope roots' own names, and files at the vault
 root when the grant covers the whole vault. A `name` wrap opens one envelope.
 It is useless for writing a new name under the same parent.
 
+Issue `name` wraps only for v7 envelopes. A v4 or v6 name key is derived from
+the parent key and salt alone, so its holder can seal a v4/v6 envelope for
+any other row under the same parent that a parent-key reader accepts. Migrate
+a legacy name to v7 before wrapping it. Existing v6 name wraps keep that
+exposure until their envelopes are migrated and the wraps replaced.
+
 The AAD stops a server from presenting one object's wrap as another's. The
 public-key fingerprint lets a grant that writes files detect a substituted
 ML-KEM public key.

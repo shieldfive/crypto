@@ -193,6 +193,7 @@ test("a name-key wrap opens exactly one envelope", async () => {
   const nameKey = await deriveNameKeyForEnvelope({
     envelope: env,
     parentKey: rk,
+    allowLegacy: true,
     rowId,
   });
   assert.equal(
