@@ -446,6 +446,14 @@ key can verify the file content was produced by that sender. It does NOT
 add confidentiality — that is provided by the per-suite AEAD regardless
 of whether a signature block is present.
 
+To authenticate a particular sender, obtain their verification key
+through a trusted channel independent of the file. The embedded public
+key is supplied by the file itself and cannot establish the sender's
+identity. With the library decrypt APIs, pass the trusted key as
+`expectedSignerPublicKey` and set `signatureRequired: true` to reject a
+missing or invalid signature. When checking metadata directly, require
+`signature.verified === true` before attributing the file to that sender.
+
 The transcript commits to the ciphertext bytes themselves, not to the
 per-chunk AEAD tags. This is deliberate: an AEAD tag (GHASH for AES-GCM,
 Poly1305 for the PQ suite) is a keyed polynomial authenticator that a

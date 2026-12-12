@@ -45,6 +45,8 @@ export interface DecryptionMetadata {
 /**
  * Parse a trailing signature block (if any) from a decryptor's residual
  * bytes, optionally verifying it against the caller's trusted public key.
+ * Obtain the expected key independently of the file. Its embedded key
+ * does not establish a sender identity.
  *
  * `transcriptDigest` is the {@link SenderSigTranscript} digest rebuilt
  * over the header and every chunk's full ciphertext as it was decrypted,
