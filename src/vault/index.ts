@@ -398,15 +398,25 @@ function nameDecryptFailed(): VaultCryptoError {
 
 /**
  * The name key for one envelope: what an owner wraps as a grant's `name`
- * object. For an envelope without a `kdf` field the level is found by opening
- * it, the same fallback `decryptName` uses, so the wrapped key always works.
+ * object. Only v7 keys are issued by default. A v4/v6 name key depends on the
+ * parent key and salt alone, not the row, so whoever holds it can seal a v4/v6
+ * envelope for any other row under the same parent that the parent-key holder
+ * then authenticates. Migrate the envelope with `migrateNameV6ToV7` first.
+ * `allowLegacy` keeps the old behaviour for callers that accept that risk.
  */
 export async function deriveNameKeyForEnvelope(options: {
   envelope: NameEnvelope;
   parentKey: Uint8Array;
   rowId?: string;
+  allowLegacy?: boolean;
 }): Promise<Uint8Array> {
-  const { envelope, parentKey: folderKey, rowId } = options;
+  const { envelope, parentKey: folderKey, rowId, allowLegacy } = options;
+  if (envelope.v !== 7 && allowLegacy !== true) {
+    throw new VaultCryptoError(
+      "invalid_input",
+      "name grants need a v7 envelope; migrate v4/v6 names first",
+    );
+  }
   return (await openNameWithParentKey({ envelope, folderKey, ...(rowId === undefined ? {} : { rowId }) })).nameKey;
 }
 
