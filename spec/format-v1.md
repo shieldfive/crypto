@@ -442,9 +442,10 @@ The signature block is an OPTIONAL trailing structure that carries a
 detached sender signature over a transcript that commits to the header
 and every chunk's full ciphertext (see `signed_message` below). It
 provides *sender attribution*: a recipient who trusts a sender's public
-key can verify the file content was produced by that sender. It does NOT
-add confidentiality — that is provided by the per-suite AEAD regardless
-of whether a signature block is present.
+key can verify that the sender signed the ciphertext transcript. The
+signature alone establishes neither who encrypted the file nor whether
+the signer possessed the content key. Confidentiality comes from the
+per-suite AEAD.
 
 To authenticate a particular sender, obtain their verification key
 through a trusted channel independent of the file. The embedded public
@@ -533,7 +534,7 @@ guarantees against an attacker WITHOUT the content key: tampering with
 any byte covered by `header_mac` fails MAC verification under the content
 key, and tampering with any chunk ciphertext fails per-chunk AEAD
 verification. The signature is a separate trust layer that additionally
-binds authorship against a content-key HOLDER: because the signed
+protects ciphertext integrity against a content-key HOLDER: because the signed
 transcript commits to the ciphertext bytes, a recipient who has the
 content key (and could therefore forge an AEAD tag) still cannot alter
 the plaintext other recipients see without invalidating the signature.
