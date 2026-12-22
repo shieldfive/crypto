@@ -116,6 +116,9 @@ export const HKDF_INFO = Object.freeze({
   // so no other key wrapped under RK can stand in for it and a server that
   // edits the grant's scope makes the secret stop opening.
   AGENT_GRANT_SECRET: 'shieldfive/v1/agent-grant/secret',
+  // Folder key wraps (src/vault): the parent key is expanded into the MAC key
+  // that computes the wrap's IV from the folder id and the folder key.
+  FOLDER_KEY_WRAP_IV: 'shieldfive/v1/folder-key-wrap/iv',
 })
 
 /** AAD domain string mixed into every chunk's authenticator */
