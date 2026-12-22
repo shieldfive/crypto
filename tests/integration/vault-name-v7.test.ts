@@ -100,7 +100,7 @@ test("v6 remains readable and migration requires its original row and authentic 
   assert.equal(migrated.name, name);
   assert.equal(migrated.replacement.v, 7);
   assert.equal(await decryptName({ ...params, envelope: migrated.replacement }), name);
-  const oldNameKey = await deriveNameKeyForEnvelope({ envelope, parentKey: folderKey, rowId: firstRow });
+  const oldNameKey = await deriveNameKeyForEnvelope({ envelope, parentKey: folderKey, rowId: firstRow, allowLegacy: true });
   await assert.rejects(decryptNameWithKey({ envelope: migrated.replacement, nameKey: oldNameKey, rowId: firstRow }), failed);
 });
 
@@ -114,7 +114,7 @@ test("v4 moderate names without a KDF hint still open and retain their grant key
   }));
   assert.ok(envelope);
   assert.equal(await decryptName({ envelope, folderKey }), name);
-  assert.deepEqual(await deriveNameKeyForEnvelope({ envelope, parentKey: folderKey }), nameKey);
+  assert.deepEqual(await deriveNameKeyForEnvelope({ envelope, parentKey: folderKey, allowLegacy: true }), nameKey);
   await assert.rejects(migrateNameV6ToV7({ envelope, folderKey, rowId: firstRow }),
     { code: "invalid_input" });
 });
@@ -130,4 +130,39 @@ test("v7 name wraps authenticate the grant scope and only reveal one name", asyn
   assert.equal(await decryptNameWithKey({ envelope, nameKey: grantedKey, rowId: firstRow }), name);
   await assert.rejects(unwrapKeyForGrant({ ...scope, wrapped, objectId: secondRow }),
     { code: "unwrap_failed" });
+});
+
+// A v6 name key is Argon2id(parent, salt): it does not depend on the row. Its
+// holder can seal a v6 envelope for another row that the parent-key holder
+// accepts. v7 binds the row into the key, and v6 name grants are refused.
+async function sealV6WithKey(nameKey: Uint8Array, saltB64: string, rowId: string, text: string) {
+  const ivBytes = Buffer.alloc(12, 7);
+  const cipher = createCipheriv("aes-256-gcm", nameKey, ivBytes);
+  cipher.setAAD(Buffer.from(rowId, "utf8"));
+  const ct = Buffer.concat([cipher.update(text, "utf8"), cipher.final()]);
+  return parseNameEnvelope(JSON.stringify({
+    v: 6, kdf: "interactive", salt: saltB64, iv: ivBytes.toString("base64"),
+    ct: ct.toString("base64"), tag: cipher.getAuthTag().toString("base64"),
+  }))!;
+}
+
+test("a v6 name grant key forges another row's name; v7 keys do not", async () => {
+  const v6 = await encryptNameV6({ rowId: firstRow, folderKey, name });
+  const v6Key = await deriveNameKeyForEnvelope({ envelope: v6, parentKey: folderKey, rowId: firstRow, allowLegacy: true });
+  const forged = await sealV6WithKey(v6Key, v6.salt, secondRow, "forged.pdf");
+  assert.equal(await decryptName({ envelope: forged, folderKey, rowId: secondRow }), "forged.pdf");
+
+  const v7 = await encryptNameV7({ rowId: firstRow, folderKey, name });
+  const v7Key = await deriveNameKeyForEnvelope({ envelope: v7, parentKey: folderKey, rowId: firstRow });
+  const forgedFromV7 = await sealV6WithKey(v7Key, v7.salt, secondRow, "forged.pdf");
+  await assert.rejects(decryptName({ envelope: forgedFromV7, folderKey, rowId: secondRow }), failed);
+  await assert.rejects(decryptName({
+    envelope: { ...forgedFromV7, v: 7, kdf: undefined } as never, folderKey, rowId: secondRow,
+  }));
+});
+
+test("name grants are refused for v4/v6 envelopes unless allowLegacy", async () => {
+  const v6 = await encryptNameV6({ rowId: firstRow, folderKey, name });
+  await assert.rejects(deriveNameKeyForEnvelope({ envelope: v6, parentKey: folderKey, rowId: firstRow }),
+    { code: "invalid_input" });
 });
