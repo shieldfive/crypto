@@ -73,6 +73,7 @@ function verify(tag: string, env: Record<string, string> = {}) {
       ...process.env,
       GITHUB_EVENT_NAME: '',
       GITHUB_OUTPUT: output,
+      RELEASE_SIGNERS_FILE: join(dir, 'signers'),
       ...env,
     },
   })
@@ -86,24 +87,33 @@ function verify(tag: string, env: Record<string, string> = {}) {
 before(() => {
   execFileSync('git', ['init', '-q', '--bare', join(dir, 'origin.git')])
   execFileSync('git', ['init', '-q', '-b', 'main', work])
+  const key = join(dir, 'key')
+  execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key])
+  writeFileSync(
+    join(dir, 'signers'),
+    `release ${readFileSync(`${key}.pub`, 'utf8')}`,
+  )
   for (const [name, value] of Object.entries({
     'user.name': 'test',
     'user.email': 'test@example.com',
     'commit.gpgSign': 'false',
     'tag.gpgSign': 'false',
+    'gpg.format': 'ssh',
+    'user.signingKey': `${key}.pub`,
   }))
     git('config', name, value)
   git('remote', 'add', 'origin', join(dir, 'origin.git'))
   commit('1.0.0')
-  git('tag', '-a', '-m', 'x', 'v1.0.0')
+  git('tag', '-s', '-m', 'x', 'v1.0.0')
   git('tag', 'v1.0.0-light')
-  git('tag', '-a', '-m', 'x', 'v9.9.9')
+  git('tag', '-s', '-m', 'x', 'v9.9.9')
   commit('1.1.0-beta.2')
-  git('tag', '-a', '-m', 'x', 'v1.1.0-beta.2')
+  git('tag', '-s', '-m', 'x', 'v1.1.0-beta.2')
+  git('tag', '-a', '-m', 'x', 'v1.1.0-unsigned')
   git('push', '-q', 'origin', 'main')
   git('checkout', '-qb', 'side')
   commit('2.0.0')
-  git('tag', '-a', '-m', 'x', 'v2.0.0')
+  git('tag', '-s', '-m', 'x', 'v2.0.0')
   git('push', '-q', 'origin', '--tags')
 })
 after(() => rmSync(dir, { recursive: true, force: true }))
@@ -128,6 +138,7 @@ test('refuses other tags', () => {
     ['main', /Not a release tag/],
     ['v1.0.0;id', /Not a release tag/],
     ['v1.0.0$(id)', /Not a release tag/],
+    ['v1.1.0-unsigned', /no valid release signature/],
   ]
   for (const [tag, reason] of refused) {
     const result = verify(tag)

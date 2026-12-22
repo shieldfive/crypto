@@ -16,7 +16,7 @@ name: release
 #   provenance statement comes out of the same exchange.
 #
 # ── JOBS ─────────────────────────────────────────────────────────────────────
-#   verify   the tag is annotated, on main and matches package.json
+#   verify   the tag is signed, on main and matches package.json
 #            (scripts/verify-release-tag.sh); installs nothing.
 #   build    installs (no dependency install scripts), packs the tarball, then
 #            tests. No publish rights: it cannot request an OIDC token.
@@ -27,7 +27,7 @@ name: release
 #   a required reviewer and a v* tag rule to it; without them it does not wait.
 #
 # ── RELEASE FLOW (same convention, minus the manual `npm publish`) ────────────
-#   merge the release PR → push an annotated tag vX.Y.Z at the merge commit →
+#   merge the release PR → push a signed tag vX.Y.Z at the merge commit →
 #   this workflow verifies the tag, builds, tests, and publishes with provenance.
 #
 #   dist-tag is derived from the version:

@@ -3,8 +3,8 @@
 #
 #   bash scripts/verify-release-tag.sh v1.2.3
 #
-# The tag must be an annotated tag, point at a commit that is on main, and name
-# the version in that commit's package.json. On a tag push it must also be the
+# The tag must be an annotated tag signed with the release key, point at a
+# commit that is on main, and name the version in that commit's package.json. On a tag push it must also be the
 # commit the workflow run was started for (GITHUB_SHA).
 #
 # Writes `commit`, `version` and `channel` to $GITHUB_OUTPUT. The tag name is
@@ -29,6 +29,16 @@ git fetch --quiet --no-tags origin \
 
 [ "$(git cat-file -t refs/release-check/tag)" = tag ] \
   || fail "$tag is not an annotated tag"
+# Release tags are signed with the ShieldFive release key.
+signers="${RELEASE_SIGNERS_FILE:-}"
+if [ -z "$signers" ]; then
+  signers="$(mktemp)"
+  trap 'rm -f "$signers"' EXIT
+  echo 'shieldfive-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBxA+NQBWsvuOrNcVd2IvnnUliY3CnTM0tMRU2EWUOqK' > "$signers"
+fi
+git -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$signers" \
+  verify-tag refs/release-check/tag || fail "$tag has no valid release signature"
+
 commit="$(git rev-parse 'refs/release-check/tag^{commit}')"
 git merge-base --is-ancestor "$commit" refs/release-check/main \
   || fail "$tag points at $commit, which is not on main"
