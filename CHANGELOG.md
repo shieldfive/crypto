@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 1.4.0
+
 - Add `wrapFolderKey` and `readFolderKeyBinding`: a folder key wrap whose IV
   binds it to its folder. The stored format is unchanged and `unwrapChainKey`
   opens it. See `spec/vault-formats.md` section 1.1.
