@@ -26,6 +26,38 @@ needs the owner's ML-KEM secret key. `pqk_fk_wrapped` is the combined key
 wrapped under the parent FK. The owner's client writes it only when a share
 or grant needs it.
 
+### 1.1 Folder key wraps bound to their folder
+
+A folder key wrap can carry its folder's id in the IV. The columns, sizes and
+cipher do not change, so a reader that knows only section 1 opens it.
+
+```
+k      = HKDF-SHA-256(parent key, salt = none, info = "shieldfive/v1/folder-key-wrap/iv", 32 bytes)
+marker = HMAC-SHA-256(k, 0x01 || FK)[0..4]
+tag    = HMAC-SHA-256(k, 0x02 || UTF-8 of lowercase folder UUID || FK)[0..8]
+iv     = marker || tag
+```
+
+After opening the wrap, a reader recomputes both parts:
+
+| marker | tag | meaning |
+|---|---|---|
+| equal | equal | `bound`: made for this folder |
+| equal | different | `misplaced`: made for another folder |
+| different | any | `unbound`: a random-IV wrap, which says nothing either way |
+
+A client must not encrypt under a `misplaced` key, share it or re-wrap it. It
+should still use it to read, so that existing files stay reachable. A random
+IV has a matching marker with probability 2^-32.
+
+The IV depends on everything encrypted, so it can repeat under one parent key
+for a different FK only by a 96-bit collision, the same bound as random IVs.
+Wrapping the same FK for the same folder and parent gives the same bytes.
+
+Existing wraps should not be re-wrapped in the background: desktop backups
+compare the stored `fk_wrapped` and `fk_iv` of their folders exactly. Bind a
+folder's wrap when it is created or moved.
+
 ## 2. Name envelopes
 
 ```json

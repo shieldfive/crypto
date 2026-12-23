@@ -21,10 +21,12 @@ import {
   parseConnectionString,
   parseNameEnvelope,
   publicKeyFingerprint,
+  readFolderKeyBinding,
   unwrapChainKey,
   unwrapKeyForGrant,
   canonicalGrantScope,
   unwrapGrantSecret,
+  wrapFolderKey,
 } from '../../src/vault/index.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -36,6 +38,20 @@ test('chain: fk_wrapped opens under the root key', async () => {
     iv: V.chain.fk_iv,
   })
   assert.equal(bytesToHex(fk), V.chain.folder_key_hex)
+})
+
+test('chain: a bound folder key wrap matches, opens as an ordinary wrap and names its folder', async () => {
+  const v = V.bound_folder_key
+  const parentKey = hexToBytes(v.parent_key_hex)
+  const folderKey = hexToBytes(v.folder_key_hex)
+  const wrap = { wrapped: v.fk_wrapped, iv: v.fk_iv }
+  assert.deepEqual(await wrapFolderKey({ parentKey, folderId: v.folder_id, folderKey }), wrap)
+  assert.deepEqual(await unwrapChainKey(parentKey, wrap), folderKey)
+  const read = (folderId: string, iv: string) => readFolderKeyBinding({ parentKey, folderId, folderKey, iv })
+  assert.equal(await read(v.folder_id, v.fk_iv), 'bound')
+  assert.equal(await read(v.folder_id.toUpperCase(), v.fk_iv), 'bound')
+  assert.equal(await read(V.grant.folder_id, v.fk_iv), 'misplaced')
+  assert.equal(await read(v.folder_id, V.chain.fk_iv), 'unbound')
 })
 
 test('names: v6 and kdf-less v4 decrypt to the vector plaintext', async () => {

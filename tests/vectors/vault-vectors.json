@@ -7,6 +7,13 @@
     "fk_wrapped": "6Y59tTpqWlSUREGcxkjN9Dx2sS80hVPXLgXCLFExWfClRmMNOYPSZsp/9R4poZ3R",
     "fk_iv": "oKGio6Slpqeoqaqr"
   },
+  "bound_folder_key": {
+    "parent_key_hex": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "folder_id": "01890a5d-ac96-774b-bcce-b302099a8057",
+    "folder_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+    "fk_wrapped": "yIyn6LGSLx/5YM4yOJVOv8x0Y/69Drq/xhJLQZclrAYzqInjlCMQHF0UevHD9P/8",
+    "fk_iv": "FinF7bqfqmorJDiJ"
+  },
   "names": {
     "folder_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
     "row_id": "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7",

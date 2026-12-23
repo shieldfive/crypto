@@ -9,7 +9,8 @@
  *   Key chain   folders.fk_wrapped / files.csk_wrapped / files.pqk_fk_wrapped:
  *               AES-256-GCM, 12-byte random IV stored beside the ciphertext,
  *               no AAD. The wrapping key is the parent folder key, or the vault
- *               root key for top-level objects.
+ *               root key for top-level objects. A folder key's IV can also bind
+ *               the wrap to its folder (wrapFolderKey); it opens the same way.
  *
  *   Names       files.name / folders.name: a JSON envelope
  *               {v, ct, iv, tag, salt, kdf?}. The AES-256-GCM key is
@@ -40,7 +41,11 @@ import {
 import { parseHeader } from "../format/header.js";
 import { hmacSha256 } from "../internal/hmac.js";
 import { hkdfSha256 } from "../internal/hkdf.js";
-import { getSubtle, randomBytes } from "../internal/runtime.js";
+import {
+  constantTimeEqual,
+  getSubtle,
+  randomBytes,
+} from "../internal/runtime.js";
 import { getSodium } from "../internal/sodium.js";
 import { HKDF_INFO } from "../internal/types.js";
 
@@ -170,6 +175,93 @@ export async function unwrapChainKey(
   if (!key)
     throw new VaultCryptoError("unwrap_failed", "wrapped key did not open");
   return key;
+}
+
+/**
+ * What an opened folder key wrap says about its folder:
+ * - `bound`: made for this folder.
+ * - `misplaced`: made for another folder. Do not encrypt under this key or
+ *   hand it out.
+ * - `unbound`: an ordinary random-IV wrap. Says nothing either way.
+ */
+export type FolderKeyBinding = "bound" | "misplaced" | "unbound";
+
+const FOLDER_IV_MARKER_BYTES = 4;
+
+/**
+ * The IV of a bound folder key wrap: a 4-byte marker over the folder key, then
+ * an 8-byte tag over the folder id and the folder key. A pseudorandom function
+ * of everything encrypted, so it repeats for a different key only by a 96-bit
+ * collision, as a random IV does. AES-GCM authenticates it.
+ */
+async function folderKeyIv(
+  parentKey: Uint8Array,
+  folderId: string,
+  folderKey: Uint8Array,
+): Promise<Uint8Array> {
+  if (typeof folderId !== "string" || folderId.length === 0) {
+    throw new VaultCryptoError("invalid_input", "folderId is required");
+  }
+  const key = await hkdfSha256({
+    ikm: parentKey,
+    info: HKDF_INFO.FOLDER_KEY_WRAP_IV,
+    length: KEY_BYTES,
+  });
+  const marker = await hmacSha256(
+    key,
+    concatBytes([Uint8Array.of(1), folderKey]),
+  );
+  const tag = await hmacSha256(
+    key,
+    concatBytes([
+      Uint8Array.of(2),
+      TEXT_ENCODER.encode(folderId.toLowerCase()),
+      folderKey,
+    ]),
+  );
+  return concatBytes([
+    marker.slice(0, FOLDER_IV_MARKER_BYTES),
+    tag.slice(0, IV_BYTES - FOLDER_IV_MARKER_BYTES),
+  ]);
+}
+
+/**
+ * Wrap a folder's key under its parent's key, bound to the folder's id. The
+ * result has the `wrapChainKey` format and opens with `unwrapChainKey`.
+ */
+export async function wrapFolderKey(options: {
+  parentKey: Uint8Array;
+  folderId: string;
+  folderKey: Uint8Array;
+}): Promise<WrappedKey> {
+  const { parentKey, folderId, folderKey } = options;
+  assertKey(parentKey, "parentKey");
+  assertKey(folderKey, "folderKey");
+  const iv = await folderKeyIv(parentKey, folderId, folderKey);
+  const ct = await aesGcmSeal(parentKey, iv, folderKey);
+  return { wrapped: bytesToBase64(ct), iv: bytesToBase64(iv) };
+}
+
+/** Judge a folder key that `unwrapChainKey` opened, from its stored IV. */
+export async function readFolderKeyBinding(options: {
+  parentKey: Uint8Array;
+  folderId: string;
+  folderKey: Uint8Array;
+  iv: string;
+}): Promise<FolderKeyBinding> {
+  const { parentKey, folderId, folderKey } = options;
+  assertKey(parentKey, "parentKey");
+  assertKey(folderKey, "folderKey");
+  const iv = base64ToBytes(options.iv);
+  if (iv.length !== IV_BYTES) return "unbound";
+  const expected = await folderKeyIv(parentKey, folderId, folderKey);
+  const n = FOLDER_IV_MARKER_BYTES;
+  if (!constantTimeEqual(iv.slice(0, n), expected.slice(0, n))) {
+    return "unbound";
+  }
+  return constantTimeEqual(iv.slice(n), expected.slice(n))
+    ? "bound"
+    : "misplaced";
 }
 
 // ──────────────────────────────────────────────────────────────────────

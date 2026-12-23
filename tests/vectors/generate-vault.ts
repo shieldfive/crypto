@@ -37,12 +37,25 @@ async function hkdf(ikm: Uint8Array, salt: Uint8Array, info: string) {
   )
 }
 
+async function hmac(key: Uint8Array, data: Uint8Array) {
+  const k = await subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  return new Uint8Array(await subtle.sign('HMAC', k, data))
+}
+
 async function main() {
   const rootKey = fill(32, 0x10)
   const folderKey = fill(32, 0x40)
   const fileKey = fill(32, 0x70)
   const chainIv = fill(12, 0xa0)
   const fkWrapped = await gcm(rootKey, chainIv, folderKey)
+
+  // Bound folder key wrap (spec section 1.1).
+  const boundFolderId = '01890a5d-ac96-774b-bcce-b302099a8057'
+  const ivKey = await hkdf(rootKey, new Uint8Array(0), 'shieldfive/v1/folder-key-wrap/iv')
+  const marker = await hmac(ivKey, Buffer.concat([Buffer.of(1), folderKey]))
+  const tag = await hmac(ivKey, Buffer.concat([Buffer.of(2), Buffer.from(boundFolderId), folderKey]))
+  const boundIv = Uint8Array.from([...marker.slice(0, 4), ...tag.slice(0, 8)])
+  const boundWrapped = await gcm(rootKey, boundIv, folderKey)
 
   const rowId = '6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7'
   const name = 'Tax return 2025 – final (signed).pdf'
@@ -79,6 +92,13 @@ async function main() {
       file_key_hex: hex(fileKey),
       fk_wrapped: b64(fkWrapped),
       fk_iv: b64(chainIv),
+    },
+    bound_folder_key: {
+      parent_key_hex: hex(rootKey),
+      folder_id: boundFolderId,
+      folder_key_hex: hex(folderKey),
+      fk_wrapped: b64(boundWrapped),
+      fk_iv: b64(boundIv),
     },
     names: {
       folder_key_hex: hex(folderKey),
