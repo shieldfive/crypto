@@ -138,7 +138,11 @@ With thanks to the researchers who have reported findings in good faith
 - **0xEr3n** ([x.com/0xEr3n](https://x.com/0xEr3n)) — reader-validation
   consistency hardening in the Suite 0x03 combined-key stream decrypt
   path (Low / defense-in-depth; fixed in 1.0.0-beta.3).
+- **Kitty**, Independent Security Researcher — wrapped folder keys were not
+  bound to their folder, so someone controlling the server or database could
+  swap the wrapped keys of two sibling folders (Low to Medium). New wraps are
+  bound to their folder since 1.4.0.
 
 ---
 
-Last updated: 2026-07-14
+Last updated: 2026-12-23
