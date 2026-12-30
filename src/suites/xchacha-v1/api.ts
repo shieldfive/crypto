@@ -337,7 +337,9 @@ export function decryptToStream(
   const chunks = decryptChunks({
     ...options,
     contentKey: options.contentKey.slice(),
-    expectedSignerPublicKey: options.expectedSignerPublicKey?.slice(),
+    ...(options.expectedSignerPublicKey && {
+      expectedSignerPublicKey: options.expectedSignerPublicKey.slice(),
+    }),
   })
   return new ReadableStream<Uint8Array>(
     {
