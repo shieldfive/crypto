@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
-## 1.5.0
+## 1.5.1
+
+1.5.0 was tagged without the release signature and never published.
 
 - Add `xchachaV1.decryptToStream`: the plaintext chunk by chunk, each one
   authenticated before delivery, for files larger than memory. The format is
