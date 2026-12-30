@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- Add `xchachaV1.decryptToStream`: the plaintext chunk by chunk, each one
+  authenticated before delivery, for files larger than memory. The format and
+  `decryptBlob` are unchanged; both use the same code. A stream that errors
+  leaves an incomplete file, which the caller must discard.
+
 ## 1.4.0
 
 - Add `wrapFolderKey` and `readFolderKeyBinding`: a folder key wrap whose IV

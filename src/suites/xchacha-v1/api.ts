@@ -174,9 +174,15 @@ export interface DecryptOptions {
   onSignature?: (signature: VerifiedSignature | null) => void
 }
 
-export async function decryptBlob(
+/**
+ * The one decryption path: yields the plaintext chunk by chunk, each one only
+ * after its tag has verified. It ends normally only when every chunk, the
+ * declared size and the signature block have been checked; anything else
+ * throws, possibly after earlier chunks were already yielded.
+ */
+async function* decryptChunks(
   options: DecryptOptions,
-): Promise<Blob> {
+): AsyncGenerator<Uint8Array, void, void> {
   const { blob, contentKey, onProgress } = options
   if (!(blob instanceof Blob)) {
     throw new TypeError('decryptBlob: blob must be a Blob or File')
@@ -237,7 +243,6 @@ export async function decryptBlob(
   const transcript = expectedSignerPublicKey ? new SenderSigTranscript() : null
   transcript?.absorbHeader(parsed.unauthenticatedBytes, parsed.totalChunks)
 
-  const plaintextParts: BlobPart[] = []
   let cursor = parsed.headerLength
   let bytesEmitted = 0
 
@@ -272,10 +277,13 @@ export async function decryptBlob(
 
     const plaintext = await decryptChunk(ctx, i, cipherBytes)
     bytesEmitted += plaintext.length
-    plaintextParts.push(asBlobPart(plaintext))
     transcript?.absorbChunk(i, cipherBytes)
+    if (bytesEmitted > parsed.plaintextSize) {
+      throw new HeaderError('plaintext_size_mismatch')
+    }
 
     onProgress?.((i + 1) / Math.max(parsed.totalChunks, 1))
+    yield plaintext
   }
 
   if (bytesEmitted !== parsed.plaintextSize) {
@@ -297,8 +305,43 @@ export async function decryptBlob(
   options.onSignature?.(signature)
 
   if (parsed.totalChunks === 0) onProgress?.(1)
+}
 
+export async function decryptBlob(
+  options: DecryptOptions,
+): Promise<Blob> {
+  const plaintextParts: BlobPart[] = []
+  for await (const plaintext of decryptChunks(options)) {
+    plaintextParts.push(asBlobPart(plaintext))
+  }
   return new Blob(plaintextParts, { type: 'application/octet-stream' })
+}
+
+/**
+ * Like {@link decryptBlob}, but hands the plaintext over in chunks, so a file
+ * larger than memory can be written to disk. One chunk is decrypted per read.
+ *
+ * SECURITY: every chunk is authenticated before it is delivered, but the file
+ * as a whole is verified only when the stream closes. If it errors, whatever
+ * was written so far is incomplete: discard it, never present it as the file.
+ */
+export function decryptToStream(
+  options: DecryptOptions,
+): ReadableStream<Uint8Array> {
+  const chunks = decryptChunks(options)
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        const next = await chunks.next()
+        if (next.done) controller.close()
+        else controller.enqueue(next.value)
+      },
+      async cancel() {
+        await chunks.return()
+      },
+    },
+    { highWaterMark: 0 },
+  )
 }
 
 export async function encryptBytes(
