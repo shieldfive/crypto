@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 1.5.0
+
 - Add `xchachaV1.decryptToStream`: the plaintext chunk by chunk, each one
   authenticated before delivery, for files larger than memory. The format and
   `decryptBlob` are unchanged; both use the same code. A stream that errors
