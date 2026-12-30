@@ -108,7 +108,7 @@
     "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\""
   },
   "peerDependencies": {
-    "libsodium-wrappers-sumo": "^0.8.2"
+    "libsodium-wrappers-sumo": "^0.9.0"
   },
   "peerDependenciesMeta": {
     "libsodium-wrappers-sumo": {
@@ -118,13 +118,13 @@
   "dependencies": {
     "@noble/curves": "^2.2.0",
     "@noble/hashes": "^2.2.0",
-    "@noble/post-quantum": "^0.7.1"
+    "@noble/post-quantum": "^0.8.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.10.0",
     "eslint": "^10.4.0",
-    "libsodium-wrappers-sumo": "^0.8.2",
+    "libsodium-wrappers-sumo": "^0.9.0",
     "tsx": "^4.23.15",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.59.4"
