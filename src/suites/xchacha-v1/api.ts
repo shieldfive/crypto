@@ -324,11 +324,21 @@ export async function decryptBlob(
  * SECURITY: every chunk is authenticated before it is delivered, but the file
  * as a whole is verified only when the stream closes. If it errors, whatever
  * was written so far is incomplete: discard it, never present it as the file.
+ * The signature, including `signatureRequired`, is known only when the stream
+ * closes, after all plaintext has been delivered. Stopping early means the
+ * file was not verified, and `onProgress(1)` does not mean it was.
+ *
+ * The options and keys are copied at the call; changing or wiping them
+ * afterwards does not affect the stream.
  */
 export function decryptToStream(
   options: DecryptOptions,
 ): ReadableStream<Uint8Array> {
-  const chunks = decryptChunks(options)
+  const chunks = decryptChunks({
+    ...options,
+    contentKey: options.contentKey.slice(),
+    expectedSignerPublicKey: options.expectedSignerPublicKey?.slice(),
+  })
   return new ReadableStream<Uint8Array>(
     {
       async pull(controller) {

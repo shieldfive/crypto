@@ -219,4 +219,26 @@ describe('shared decryption regressions', () => {
       await rejectsAlike({ blob, contentKey: encrypted.contentKey })
     })
   }
+
+  it('keeps its own copy of the options and the key', async () => {
+    const plain = bytes(2 * CHUNK)
+    const { blob, contentKey } = await encryptBytes(plain, { chunkSize: CHUNK })
+    const normal = decryptToStream({ blob, contentKey })
+    contentKey.fill(0)
+    const read = await drain(normal)
+    assert.equal(read.error, null)
+    assert.deepEqual(join(read.parts), plain)
+
+    const unsigned = await encryptBytes(plain, { chunkSize: CHUNK })
+    const options: Parameters<typeof decryptToStream>[0] = {
+      blob: unsigned.blob,
+      contentKey: unsigned.contentKey,
+      expectedSignerPublicKey: new Uint8Array(32).fill(1),
+      signatureRequired: true,
+    }
+    const strict = decryptToStream(options)
+    options.signatureRequired = false
+    delete options.expectedSignerPublicKey
+    assert.ok((await drain(strict)).error)
+  })
 })
